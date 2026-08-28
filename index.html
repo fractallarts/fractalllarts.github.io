@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Fractal Arts — AR</title>
+
+<!-- Bibliotecas locais (nenhuma dependência de CDN) -->
+<script src="vendor/aframe.min.js"></script>
+<script src="vendor/mindar-image-aframe.prod.js"></script>
+<script src="js/ar-components.js"></script>
+<script src="js/pulso-fractal.js"></script>
+<script src="assets/pulso-curvas.js"></script>
+
+<style>
+  /* GOTCHA #1 do web-AR: qualquer fundo opaco em html/body é pintado POR CIMA
+     do <video> da câmera (que o MindAR insere em z-index:-2) => tela preta. */
+  html, body { background: transparent !important; margin: 0; padding: 0;
+               overflow: hidden; width: 100%; height: 100%; }
+  * { -webkit-tap-highlight-color: transparent; }
+
+  /* GOTCHA #2: a UI HTML fica ATRÁS do <canvas> do A-Frame sem z-index alto. */
+  .ui { position: fixed; z-index: 20; pointer-events: none;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+  #scan {
+    inset: 0; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 14px; text-align: center; padding: 24px;
+    color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.85);
+  }
+  #scan .frame {
+    width: min(62vw, 260px); aspect-ratio: 1; border: 2px dashed rgba(255,255,255,.85);
+    border-radius: 14px; animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity:.45; transform:scale(1);} 50% { opacity:1; transform:scale(1.03);} }
+  #scan p { margin: 0; font-size: 15px; line-height: 1.45; max-width: 300px; }
+  #scan small { opacity: .8; font-size: 12px; }
+
+  #bar {
+    left: 0; right: 0; bottom: 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+  }
+  #bar button {
+    pointer-events: auto; cursor: pointer;
+    background: rgba(18,18,18,.72); color: #fff; border: 1px solid rgba(255,255,255,.28);
+    border-radius: 999px; padding: 11px 16px; font-size: 14px; font-weight: 600;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    min-width: 46px; line-height: 1;
+  }
+  #bar button:active { background: rgba(255,255,255,.9); color: #111; }
+
+  #msg {
+    inset: 0; display: none; align-items: center; justify-content: center; padding: 32px;
+    background: #111; color: #fff; text-align: center; font-size: 15px; line-height: 1.6;
+  }
+  #msg.show { display: flex; }
+
+  .hide { display: none !important; }
+
+  /* Botão de ativação da câmera */
+  #startCamera {
+    position: fixed;
+    z-index: 100;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 18px 28px;
+    border: 0;
+    border-radius: 12px;
+    background: #fff;
+    color: #111;
+    font-size: 18px;
+    font-weight: bold;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  #startCamera:disabled { opacity: .55; cursor: default; }
+</style>
+</head>
+<body>
+
+<!-- ============================ CENA AR ============================ -->
+<a-scene
+  metal-env="intensity: 1.15"
+  mindar-image="imageTargetSrc: assets/targets.mind;
+                filterMinCF: 0.0001; filterBeta: 0.001;
+                missTolerance: 8; warmupTolerance: 3;
+                uiScanning: no; uiLoading: no; uiError: no;
+                autoStart: false"
+  color-space="sRGB"
+  renderer="colorManagement: true; physicallyCorrectLights: true; antialias: true; alpha: true"
+  vr-mode-ui="enabled: false"
+  device-orientation-permission-ui="enabled: false"
+  embedded>
+
+  <a-assets timeout="60000">
+    <a-asset-item id="rafa" src="assets/rafa.glb"></a-asset-item>
+  </a-assets>
+
+  <a-camera position="0 0 0" look-controls="enabled: false" cursor="fuse: false"></a-camera>
+
+  <!-- Luzes: o modelo é preto brilhante; ambiente alto + duas direcionais
+       evitam que ele vire uma silhueta chapada sobre a imagem. -->
+  <a-entity light="type: ambient; color: #ffffff; intensity: 1.1"></a-entity>
+  <a-entity light="type: directional; color: #ffffff; intensity: 1.6" position="1 1 2"></a-entity>
+  <a-entity light="type: directional; color: #ffffff; intensity: 0.6" position="-1 -0.5 1"></a-entity>
+
+  <!-- targetIndex: 0 => o único alvo dentro de targets.mind.
+       O plano do alvo tem largura 1 e altura = altura/largura da imagem,
+       centrado na origem, com +Z saindo da imagem em direção à câmera. -->
+  <a-entity id="anchor" mindar-image-target="targetIndex: 0">
+    <a-entity id="holder">
+      <a-gltf-model
+        id="model"
+        src="#rafa"
+        fit-to-target="widthFraction: 0.82; lift: 0.004"
+        clip-player="loop: true; timeScale: 1"
+        pulso-fractal>
+      </a-gltf-model>
+    </a-entity>
+  </a-entity>
+</a-scene>
+
+<!-- ============================ BOTÃO DE ATIVAÇÃO DA CÂMERA ============================ -->
+<button id="startCamera" aria-label="Ativar câmera" disabled>Carregando…</button>
+
+<!-- ============================ UI FIXA ============================ -->
+<div id="scan" class="ui hide">
+  <div class="frame"></div>
+  <p>Aponte a câmera para a imagem-alvo</p>
+  <small>Mantenha a imagem inteira e bem iluminada dentro do quadro</small>
+</div>
+
+<div id="bar" class="ui hide">
+  <button id="btnPlay"  aria-label="Pausar/continuar">⏸</button>
+  <button id="btnReset" aria-label="Reiniciar animação">↺</button>
+  <button id="btnMinus" aria-label="Diminuir">−</button>
+  <button id="btnPlus"  aria-label="Aumentar">+</button>
+</div>
+
+<div id="msg" class="ui"><div id="msgText"></div></div>
+
+<script>
+/* ------------------------------------------------------------------
+   Ligações de UI
+------------------------------------------------------------------- */
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const scene  = document.querySelector('a-scene');
+  const anchor = $('anchor');
+  const model  = $('model');
+  const scan   = $('scan');
+  const bar    = $('bar');
+  const startCamera = $('startCamera');
+
+  const clip  = () => model.components['clip-player'];
+  const fit   = () => model.components['fit-to-target'];
+  const pulso = () => model.components['pulso-fractal'];
+
+  let started = false;
+  let timeoutId = null;
+
+  // GOTCHA #4: esperar o evento 'loaded' da cena trava o botão para sempre
+  // se algum asset pesado (ex.: rafa.glb) demorar ou falhar, pois 'loaded'
+  // só dispara depois que TODOS os assets terminam. O que o botão realmente
+  // precisa é que scene.systems exista — isso acontece bem antes, assim que
+  // o A-Frame inicializa a cena (não depende do download dos assets).
+  // Por isso fazemos um polling curto em vez de esperar 'loaded'.
+  function enableStartButton() {
+    startCamera.disabled = false;
+    startCamera.textContent = '📷 ATIVAR CÂMERA';
+  }
+
+  (function waitForMindarSystem() {
+    const maxWaitMs = 15000;
+    const stepMs = 100;
+    let waited = 0;
+    const poll = setInterval(() => {
+      const ready = scene.systems && scene.systems['mindar-image-system'];
+      if (ready) {
+        clearInterval(poll);
+        enableStartButton();
+        return;
+      }
+      waited += stepMs;
+      if (waited >= maxWaitMs) {
+        clearInterval(poll);
+        showMsg(
+          'A biblioteca de AR não carregou.<br><br>Verifique se os arquivos em ' +
+          '<b>vendor/aframe.min.js</b> e <b>vendor/mindar-image-aframe.prod.js</b> ' +
+          'estão publicados corretamente e recarregue a página.'
+        );
+      }
+    }, stepMs);
+  })();
+
+  anchor.addEventListener('targetFound', () => {
+    scan.classList.add('hide');
+    bar.classList.remove('hide');
+    if (clip()) clip().setActive(true);
+    if (pulso()) pulso().setActive(true);
+  });
+  anchor.addEventListener('targetLost', () => {
+    scan.classList.remove('hide');
+    bar.classList.add('hide');
+    if (clip()) clip().setActive(false);
+    if (pulso()) pulso().setActive(false);
+  });
+
+  $('btnPlay').addEventListener('click', () => {
+    if (!clip()) return;
+    const paused = clip().toggle();
+    if (pulso()) pulso().paused = paused;
+    $('btnPlay').textContent = paused ? '▶' : '⏸';
+  });
+  $('btnReset').addEventListener('click', () => {
+    if (clip()) clip().reset();
+    if (pulso()) pulso().reset();
+  });
+  $('btnMinus').addEventListener('click', () => { if (fit()) fit().setUserScale(1 / 1.2); });
+  $('btnPlus').addEventListener('click',  () => { if (fit()) fit().setUserScale(1.2); });
+
+  // GOTCHA #3: navegadores dentro de apps (Instagram, WhatsApp) costumam
+  // negar a câmera em silêncio -> tela preta eterna. Mostramos um aviso.
+  scene.addEventListener('arReady', () => {
+    started = true;
+    if (timeoutId) clearTimeout(timeoutId);
+    console.log('[AR] pronto');
+  });
+  scene.addEventListener('arError', () => showMsg(
+    'Não consegui iniciar a câmera.<br><br>Abra este link no <b>Chrome</b> ou <b>Safari</b> ' +
+    '(não dentro do Instagram/WhatsApp) e autorize o acesso à câmera.'
+  ));
+
+  function showMsg(html) { $('msgText').innerHTML = html; $('msg').classList.add('show'); }
+
+  /* ------------------------------------------------------------------
+     Ativação da câmera por interação do usuário (toque no botão).
+     IMPORTANTE: não chamamos getUserMedia manualmente aqui — deixamos
+     o próprio mindarSystem.start() pedir a câmera, dentro do MESMO
+     gesto de clique. Pedir a câmera duas vezes em sequência (uma manual
+     + uma do MindAR) trava silenciosamente em vários Android/Chrome.
+  ------------------------------------------------------------------- */
+  startCamera.addEventListener('click', async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showMsg(
+        'Seu navegador não suporta acesso à câmera aqui.<br><br>' +
+        'Abra este link no <b>Chrome</b> ou <b>Safari</b> mais recente.'
+      );
+      return;
+    }
+
+    try {
+      if (!scene.systems) {
+        showMsg('A cena ainda está carregando. Aguarde um instante e tente de novo.');
+        return;
+      }
+
+      const mindarSystem = scene.systems['mindar-image-system'];
+      if (!mindarSystem) {
+        showMsg('Não foi possível iniciar o sistema AR.');
+        return;
+      }
+
+      await mindarSystem.start();
+
+      // Só esconde o botão depois que o start() teve sucesso.
+      startCamera.style.display = 'none';
+      scan.classList.remove('hide');
+
+      timeoutId = setTimeout(() => {
+        if (!started) {
+          showMsg(
+            'A câmera não iniciou.<br><br>Verifique se a página está em <b>HTTPS</b>, se você ' +
+            'autorizou o acesso à câmera e se abriu no <b>Chrome/Safari</b> — navegadores ' +
+            'internos de apps bloqueiam a câmera.'
+          );
+        }
+      }, 12000);
+
+    } catch (error) {
+      console.error("Erro da câmera:", error);
+      showMsg(
+        "Não foi possível acessar a câmera.<br><br>" +
+        "Verifique se você permitiu a câmera no Chrome/Safari " +
+        "e se o site está usando <b>HTTPS</b>."
+      );
+    }
+  });
+})();
+</script>
+</body>
+</html>
